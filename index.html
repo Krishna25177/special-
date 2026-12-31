@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Happy New Year My Love</title>
+<style>
+  * { margin:0; padding:0; }
+  body { height:100vh; height:100dvh; overflow:hidden; background:#05010d; touch-action:none;
+         font-family:system-ui,sans-serif; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; }
+  #start { position:fixed; inset:0; display:flex; flex-direction:column; gap:20px;
+           align-items:center; justify-content:center; }
+  button { font:700 1.1rem system-ui; color:#fff; cursor:pointer; border-radius:40px;
+           padding:15px 34px; border:1px solid #ffffff40; background:#ffffff14; }
+  #now { background:linear-gradient(45deg,#ff2d75,#ff9d00); box-shadow:0 0 40px #ff2d75;
+         animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { transform:scale(1.1); } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="start">
+  <button id="now">💖 Tap darling</button>
+  <button id="midnight">🕛Auto Start</button>
+</div>
+
+<script>
+const c = document.getElementById('c'), x = c.getContext('2d');
+const $ = id => document.getElementById(id);
+const N = 2200, FOV = 600;
+let W, H, U, mode = 'galaxy', shape = null, frame = 0, warp = 1, shake = 0, flash = 0;
+let rings = [], sparks = [], timers = [], audio, waiting, beats;
+
+// ---------- Glow sprites ----------
+const sprites = Array.from({length:36}, (_, i) => {
+  const s = document.createElement('canvas'); s.width = s.height = 32;
+  const g = s.getContext('2d'), r = g.createRadialGradient(16,16,0,16,16,16);
+  r.addColorStop(0, '#fff');
+  r.addColorStop(.2, `hsl(${i*10},100%,65%)`);
+  r.addColorStop(1, `hsla(${i*10},100%,50%,0)`);
+  g.fillStyle = r; g.fillRect(0,0,32,32);
+  return s;
+});
+const dot = (px, py, size, hue) =>
+  x.drawImage(sprites[(Math.floor(hue/10) % 36 + 36) % 36], px-size/2, py-size/2, size, size);
+
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 1.5);
+  W = innerWidth; H = innerHeight; U = Math.min(W, H);
+  c.width = W*d; c.height = H*d;
+  x.setTransform(d,0,0,d,0,0);
+}
+resize();
+addEventListener('resize', () => { resize(); if (shape) shape(); });
+
+const stars = Array.from({length:260}, () =>
+  ({x:(Math.random()-.5)*2000, y:(Math.random()-.5)*2000, z:Math.random()*1000+1}));
+
+const parts = Array.from({length:N}, (_, i) =>
+  ({i, x:0, y:0, z:0, vx:0, vy:0, vz:0, tx:0, ty:0, tz:0, hue:300, wait:0, size:Math.random()*5+4}));
+
+// ---------- Shapes ----------
+function galaxy() {
+  shape = galaxy; mode = 'galaxy';
+  for (const p of parts) {
+    const r = Math.pow(Math.random(), .7) * U * .55;
+    const a = (p.i % 4) * Math.PI/2 + r/U*7 + Math.random()*.5;
+    p.tx = Math.cos(a)*r; p.tz = Math.sin(a)*r;
+    p.ty = (Math.random()-.5)*U*.08*(1 - r/U);
+    p.hue = 190 + r/U*300; p.wait = 0;
+  }
+}
+
+function text(lines, hue) {
+  shape = () => text(lines, hue); mode = 'text';
+  const o = document.createElement('canvas'); o.width = W; o.height = H;
+  const g = o.getContext('2d');
+  let size = Math.min(W*.7, H*.5/lines.length);
+  g.font = `900 ${size}px system-ui`;
+  const widest = Math.max(...lines.map(l => g.measureText(l).width));
+  if (widest > W*.88) size *= W*.88/widest;
+  g.font = `900 ${size}px system-ui`;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  lines.forEach((l, n) => g.fillText(l, W/2, H/2 + (n - (lines.length-1)/2)*size*1.1));
+  const data = g.getImageData(0,0,W,H).data, pts = [];
+  for (let y = 0; y < H; y += 3)
+    for (let i = 0; i < W; i += 3)
+      if (data[(y*W+i)*4+3] > 128) pts.push([i - W/2, y - H/2]);
+  if (!pts.length) return;
+  for (const p of parts) {
+    [p.tx, p.ty] = pts[Math.floor(p.i*pts.length/N)];
+    p.tz = (Math.random()-.5)*20;
+    p.hue = hue + p.tx/W*80;
+    p.wait = (p.tx/W + .5)*30;            // left se right wave
+  }
+}
+
+function heart() {
+  shape = heart; mode = 'heart';
+  const s = U/40;
+  for (const p of parts) {
+    if (p.i < N*.78) {                    // 3D dil
+      const t = Math.random()*Math.PI*2, v = Math.acos(Math.random()*2-1);
+      const k = Math.sin(v) * (p.i % 4 ? 1 : Math.cbrt(Math.random()));
+      p.tx = 16*Math.sin(t)**3 * k * s;
+      p.ty = -(13*Math.cos(t) - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t)) * k * s;
+      p.tz = Math.cos(v)*7*s;
+      p.hue = 325 + Math.random()*35;
+    } else {                              // ghoomte hue rings
+      const a = Math.random()*Math.PI*2, ring = p.i % 2;
+      const r = U*(ring ? .46 : .55);
+      p.tx = Math.cos(a)*r;
+      p.tz = Math.sin(a)*r;
+      p.ty = U*.08 + p.tx*(ring ? .35 : -.35);
+      p.hue = ring ? 45 : 200;
+    }
+    p.wait = Math.random()*50;
+  }
+}
+
+// ---------- Effects ----------
+function explode(power) {
+  for (const p of parts) {
+    const a = Math.random()*Math.PI*2, b = Math.acos(Math.random()*2-1);
+    const v = power*(.3 + Math.random());
+    p.vx = Math.sin(b)*Math.cos(a)*v; p.vy = Math.sin(b)*Math.sin(a)*v; p.vz = Math.cos(b)*v;
+    p.wait = 45 + Math.random()*25;
+  }
+  rings.push({r:10, life:1, hue:330}, {r:-80, life:1, hue:45}, {r:-160, life:1, hue:200});
+  flash = 1; shake = power;
+}
+
+function firework() {
+  const px = Math.random()*W, py = Math.random()*H*.5, hue = Math.random()*360;
+  for (let i = 0; i < 70; i++) {
+    const a = i/70*Math.PI*2, v = (i%2 ? 5 : 2.5) + Math.random();
+    sparks.push({x:px, y:py, vx:Math.cos(a)*v, vy:Math.sin(a)*v, hue, life:1});
+  }
+}
+
+// ---------- Sound ----------
+function tone(f, dur, vol = .15, type = 'sine') {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(.001, t+dur);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t+dur);
+}
+function initAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!audio && AC) audio = new AC();
+  if (audio) audio.resume();
+}
+
+// ---------- Show ----------
+const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+
+function startShow() {
+  clearInterval(waiting);
+  $('start').style.display = 'none';
+  for (let n = 10; n >= 1; n--) later(() => {
+    text([String(n)], n*36);
+    warp = 3 + (10-n)*2;                  // stars tez hote jayenge
+    rings.push({r:U*.2, life:.8, hue:n*36});
+    tone(n <= 3 ? 880 : 440, .2, .06, 'square');
+    tone(70, .35, .5);
+  }, (10-n)*1000);
+
+  later(() => { galaxy(); explode(45); warp = 40; tone(55, 2.5, .4, 'sawtooth'); }, 10000);
+  later(() => { warp = 3; text(['HAPPY','NEW','YEAR'], 40); }, 12000);
+  later(() => explode(18), 16000);
+  later(() => text(['MY','WIFEY'], 190), 16500);
+  later(() => explode(18), 20000);
+  later(() => text(['I LOVE','YOU'], 320), 20500);
+  later(() => explode(24), 24000);
+  later(() => {
+    heart();
+    beats = setInterval(() => {
+      tone(65, .25, .5); setTimeout(() => tone(55, .3, .35), 200);
+      rings.push({r:U*.3, life:.7, hue:335});
+      if (Math.random() < .7) firework();
+    }, 1400);
+  }, 24800);
+}
+
+$('now').onclick = () => { initAudio(); startShow(); };
+$('midnight').onclick = () => {
+  initAudio();
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+  const target = new Date(2027,0,1).getTime();
+  $('now').style.display = 'none';
+  $('midnight').disabled = true;
+  waiting = setInterval(() => {
+    const left = target - Date.now();
+    if (left <= 10000) return startShow();
+    const s = Math.floor(left/1000);
+    $('midnight').textContent = `⏳ ${Math.floor(s/3600)}h ${Math.floor(s/60)%60}m ${s%60}s`;
+  }, 250);
+};
+
+// ---------- Animation ----------
+galaxy();
+(function draw() {
+  frame++;
+  x.setTransform(c.width/W, 0, 0, c.height/H, 0, 0);
+  x.globalCompositeOperation = 'source-over';
+  x.fillStyle = 'rgba(5,1,13,.3)';
+  x.fillRect(0,0,W,H);
+  x.globalCompositeOperation = 'lighter';
+  if (shake > .5) { x.translate((Math.random()-.5)*shake, (Math.random()-.5)*shake); shake *= .9; }
+
+  // warp stars
+  x.strokeStyle = 'rgba(190,210,255,.6)';
+  x.lineWidth = 1.2;
+  x.beginPath();
+  for (const s of stars) {
+    const old = s.z;
+    s.z -= warp;
+    if (s.z < 1) { s.z = 1000; continue; }
+    x.moveTo(W/2 + s.x/old*200, H/2 + s.y/old*200);
+    x.lineTo(W/2 + s.x/s.z*200 + 1, H/2 + s.y/s.z*200);
+  }
+  x.stroke();
+  if (warp > 3) warp *= .985;
+
+  // camera
+  const ang = mode === 'galaxy' ? frame*.006 : mode === 'heart' ? frame*.012 : Math.sin(frame*.02)*.15;
+  const tilt = mode === 'galaxy' ? .5 : 0;
+  const ca = Math.cos(ang), sa = Math.sin(ang), ct = Math.cos(tilt), st = Math.sin(tilt);
+  const beat = mode === 'heart' ? 1 + Math.pow(Math.max(0, Math.sin(frame*.0748)), 12)*.14 : 1;
+
+  for (const p of parts) {
+    if (p.wait > 0) {
+      p.wait--;
+      p.vx *= .95; p.vy *= .95; p.vz *= .95;
+    } else {                               // spring physics
+      p.vx = (p.vx + (p.tx - p.x)*.018)*.85;
+      p.vy = (p.vy + (p.ty - p.y)*.018)*.85;
+      p.vz = (p.vz + (p.tz - p.z)*.018)*.85;
+    }
+    p.x += p.vx; p.y += p.vy; p.z += p.vz;
+    const rx = (p.x*ca - p.z*sa)*beat;
+    const rz = (p.x*sa + p.z*ca)*beat;
+    const ry = p.y*beat*ct - rz*st;
+    const depth = p.y*st + rz*ct;
+    const k = FOV / Math.max(FOV + depth, 80);
+    const size = p.size*k*(mode === 'text' ? .9 : 1.1) * (.85 + .3*Math.sin(frame*.1 + p.i));
+    dot(W/2 + rx*k, H/2 + ry*k, size, p.hue);
+  }
+
+  sparks = sparks.filter(s => s.life > 0);
+  for (const s of sparks) {
+    s.x += s.vx; s.y += s.vy; s.vx *= .97; s.vy = s.vy*.97 + .05; s.life -= .015;
+    if (s.life > 0) dot(s.x, s.y, 9*s.life, s.hue);
+  }
+
+  rings = rings.filter(r => r.life > 0);
+  for (const r of rings) {
+    r.r += 11; r.life -= .018;
+    if (r.r <= 0 || r.life <= 0) continue;
+    x.strokeStyle = `hsla(${r.hue},100%,65%,${r.life*.6})`;
+    x.lineWidth = 8*r.life;
+    x.beginPath(); x.arc(W/2, H/2, r.r, 0, Math.PI*2); x.stroke();
+  }
+
+  if (flash > .02) {
+    x.fillStyle = `rgba(255,220,240,${flash})`;
+    x.fillRect(-50,-50,W+100,H+100);
+    flash *= .86;
+  }
+  requestAnimationFrame(draw);
+})();
+
+// Ungli se chamak
+addEventListener('pointermove', e => {
+  if (sparks.length < 700)
+    sparks.push({x:e.clientX, y:e.clientY, vx:Math.random()*2-1, vy:Math.random()*2-1, hue:330, life:.9});
+});
+</script>
+</body>
+</html>
